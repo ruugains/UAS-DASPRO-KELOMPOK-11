@@ -1,5 +1,6 @@
 #include <iostream>
 #include <string>
+#include <sstream>
 #include <cctype>
 #include <cstdlib>
 #include <ctime>
@@ -30,7 +31,7 @@ struct Entitas {
     int maxHp;
     int shield;
     int combo;
-    // Tambahan atribut Level, Stamina, dan Inventory Item
+    // Atribut Level, Stamina, dan Inventory Item
     int level;
     int stamina;
     int maxStamina;
@@ -51,26 +52,35 @@ struct UnitMusuh {
 // ============================================================
 // 2. PROTOTYPE FUNGSI & PROSEDUR (STRUKTUR PROGRAM MODULAR)
 // ============================================================
-// Prosedur (void)
+// Prosedur UI & Layar
+void bersihkanLayar();
+void jedaLayar();
 void tampilHeader(int wave, int maxWave);
+void tampilStatus(const Entitas& pemain, const Entitas& musuh, const UnitMusuh daftarUnit[], int jumlahUnit);
+void gambarArena(const char grid[BARIS][KOLOM]);
+void tampilLayarUtama(int wave, int maxWave, const Entitas& pemain, const Entitas& musuh,
+                      const UnitMusuh daftarUnit[], int jumlahUnit,
+                      const char grid[BARIS][KOLOM], const string& logOutput);
+
+// Prosedur Logika Permainan
 void inisialisasiArena(char grid[BARIS][KOLOM], UnitMusuh daftarUnit[], int &jumlahUnit, int wave);
 void perbaruiGridArena(char grid[BARIS][KOLOM], const UnitMusuh daftarUnit[], int jumlahUnit);
-void gambarArena(const char grid[BARIS][KOLOM]);
-void tampilStatus(const Entitas& pemain, const Entitas& musuh, const UnitMusuh daftarUnit[], int jumlahUnit);
-void serangAreaPilihan(char grid[BARIS][KOLOM], UnitMusuh daftarUnit[], int jumlahUnit, Entitas& pemain, Entitas& musuh, int damage, int &skorAkhir);
-void faseGiliranMusuh(Entitas& pemain, UnitMusuh daftarUnit[], int jumlahUnit, char grid[BARIS][KOLOM]);
+void serangAreaPilihan(char grid[BARIS][KOLOM], UnitMusuh daftarUnit[], int jumlahUnit,
+                       Entitas& pemain, Entitas& musuh, int damage, int &skorAkhir, ostringstream& log);
+void faseGiliranMusuh(Entitas& pemain, UnitMusuh daftarUnit[], int jumlahUnit,
+                      char grid[BARIS][KOLOM], ostringstream& log);
 void simpanRiwayatWave(char riwayat[TOTAL_WAVE][BARIS][KOLOM], const char grid[BARIS][KOLOM], int waveIndex);
 void tampilRekapWave(const char riwayat[TOTAL_WAVE][BARIS][KOLOM], int waveSelesai);
 void terapkanDamagePointer(int* targetHp, int* targetShield, int jumlahDamage);
 void muatBankSoal(Soal bankSoal[JUMLAH_SOAL]);
-void cekLevelUp(Entitas& pemain);
-void prosesDropItem(Entitas& pemain);
-void gunakanItemMenu(Entitas& pemain);
+void cekLevelUp(Entitas& pemain, ostringstream& log);
+void prosesDropItem(Entitas& pemain, ostringstream& log);
+void gunakanItemMenu(Entitas& pemain, ostringstream& log);
 
 // Fungsi (mengembalikan nilai)
 string normalisasiInput(string teks);
 bool cekJawaban(const Soal& s, string jawabanUser);
-bool jalankanSoalMatematika(int level);
+bool jalankanSoalMatematika(int level, int &kunciOut);
 int hitungBonusComboRekursif(int streak);
 int hitungDamageDenganCrit(int damageNormal, int damageCrit, bool &isCrit);
 
@@ -93,6 +103,7 @@ int main() {
 
     // LOOP DO-WHILE: Menu & siklus bermain ulang
     do {
+        bersihkanLayar();
         int pilihanMenu = 0;
         do {
             cout << "\n============================================================\n";
@@ -165,17 +176,18 @@ int main() {
                 wave, 0, 0, 0, 0, 0, 0
             };
 
+            // Buffer untuk menampung semua hasil jawaban/serangan agar selalu tampil di BAWAH arena
+            string logTerakhir = ">>> Wave " + to_string(wave) + " dimulai! Pilih aksimu di bawah ini.\n";
+
             // LOOP WHILE: Pertarungan berlangsung selama HP kedua pihak > 0
             while (pemain.hp > 0 && musuh.hp > 0) {
-                tampilHeader(wave, TOTAL_WAVE);
-                tampilStatus(pemain, musuh, daftarUnit, jumlahUnit);
-                gambarArena(gridArena);
-
                 int aksi = 0;
                 bool turnSelesai = false;
 
-                // Loop pemilihan aksi: Opsi [3] Item tidak memakan turn sehingga akan mengulang menu aksi
+                // Loop pemilihan aksi: Opsi [3] Item tidak memakan turn
                 while (!turnSelesai) {
+                    tampilLayarUtama(wave, TOTAL_WAVE, pemain, musuh, daftarUnit, jumlahUnit, gridArena, logTerakhir);
+
                     cout << "\nPilih Aksi:\n";
                     cout << "  [1] Counter-Packet (Butuh 1 Stamina - Serang Area)\n";
                     cout << "  [2] Rest (Jawab Matematika Dasar - Pulihkan Stamina)\n";
@@ -191,35 +203,38 @@ int main() {
                     }
 
                     if (aksi == 3) {
-                        gunakanItemMenu(pemain);
-                        // Refresh tampilan status singkat setelah memakai item
-                        tampilStatus(pemain, musuh, daftarUnit, jumlahUnit);
+                        ostringstream logItem;
+                        gunakanItemMenu(pemain, logItem);
+                        logTerakhir = logItem.str();
                     } else if (aksi == 1) {
                         if (pemain.stamina <= 0) {
-                            cout << "\n>>> [STAMINA HABIS!] Stamina kamu 0/" << pemain.maxStamina
-                                 << ". Pilih [2] Rest atau minum [Susu] terlebih dahulu!\n";
+                            logTerakhir = ">>> [STAMINA HABIS!] Stamina kamu 0/" + to_string(pemain.maxStamina)
+                                        + ". Pilih [2] Rest atau minum [Susu] terlebih dahulu!\n";
                         } else {
                             turnSelesai = true;
                         }
                     } else if (aksi == 2) {
                         turnSelesai = true;
                     } else {
-                        cout << "Pilihan tidak valid! Masukkan 1, 2, atau 3.\n";
+                        logTerakhir = ">>> Pilihan tidak valid! Masukkan 1, 2, atau 3.\n";
                     }
                 }
 
+                ostringstream logTurn;
+
                 // EKSEKUSI AKSI YANG MEMAKAN TURN (1 atau 2)
                 if (aksi == 1) {
-                    // Kurangi 1 stamina saat melakukan serangan
                     pemain.stamina--;
-                    cout << "\n>>> [STAMINA] -1 Stamina digunakan (Sisa: "
-                         << pemain.stamina << "/" << pemain.maxStamina << ")\n";
+                    string infoStamina = ">>> [STAMINA] -1 Stamina digunakan (Sisa: "
+                                       + to_string(pemain.stamina) + "/" + to_string(pemain.maxStamina) + ")\n";
+
+                    // Refresh layar agar soal muncul rapi di bawah arena
+                    tampilLayarUtama(wave, TOTAL_WAVE, pemain, musuh, daftarUnit, jumlahUnit, gridArena, infoStamina);
 
                     int indeksSoal = rand() % JUMLAH_SOAL;
                     Soal soalAktif = bankSoal[indeksSoal];
 
-                    cout << "------------------------------------------------------------\n";
-                    cout << "[SOAL SERANGAN - " << soalAktif.kategori << "]\n";
+                    cout << "\n[SOAL SERANGAN - " << soalAktif.kategori << "]\n";
                     cout << soalAktif.pertanyaan << "\n";
                     cout << "  [A] " << soalAktif.opsiA << "\n";
                     cout << "  [B] " << soalAktif.opsiB << "\n";
@@ -240,28 +255,34 @@ int main() {
                         int bonusCombo = hitungBonusComboRekursif(pemain.combo);
                         int totalDamage = soalAktif.damageDasar + bonusCombo;
 
-                        cout << "\n>>> [BENAR!] Counter-Packet siap diluncurkan! (Damage: " << totalDamage << ")\n";
-                        cout << ">>> [REKURSIF] Combo " << pemain.combo << "x -> Bonus damage: +" << bonusCombo << "\n";
+                        ostringstream logJawaban;
+                        logJawaban << ">>> [BENAR!] Counter-Packet siap diluncurkan! (Damage: " << totalDamage << ")\n";
+                        logJawaban << ">>> [REKURSIF] Combo " << pemain.combo << "x -> Bonus damage: +" << bonusCombo << "\n";
 
-                        serangAreaPilihan(gridArena, daftarUnit, jumlahUnit, pemain, musuh, totalDamage, skorAkhir);
+                        // Tampilkan arena di tengah, lalu hasil BENAR berada di BAWAH arena sebelum pilih koordinat
+                        tampilLayarUtama(wave, TOTAL_WAVE, pemain, musuh, daftarUnit, jumlahUnit, gridArena, logJawaban.str());
+
+                        logTurn << logJawaban.str();
+                        serangAreaPilihan(gridArena, daftarUnit, jumlahUnit, pemain, musuh, totalDamage, skorAkhir, logTurn);
                     } else {
                         pemain.combo = 0;
-                        cout << "\n>>> [SALAH!] Kunci jawaban yang tepat adalah [" << soalAktif.kunciJawaban << "].\n";
-                        cout << ">>> [COMBO]    Streak tereset ke 0x. Serangan gagal diluncurkan!\n";
+                        logTurn << ">>> [SALAH!] Kunci jawaban yang tepat adalah [" << soalAktif.kunciJawaban << "].\n";
+                        logTurn << ">>> [COMBO] Streak tereset ke 0x. Serangan gagal diluncurkan!\n";
                     }
 
                 } else if (aksi == 2) {
-                    // Aksi REST: Bermain soal matematika dasar untuk recharge stamina
-                    cout << "\n------------------------------------------------------------\n";
-                    cout << "[FASE REST - RECHARGE STAMINA]\n";
+                    // Refresh layar agar soal matematika muncul rapi di bawah arena
+                    tampilLayarUtama(wave, TOTAL_WAVE, pemain, musuh, daftarUnit, jumlahUnit, gridArena, "");
 
-                    if (jalankanSoalMatematika(pemain.level)) {
+                    cout << "\n[FASE REST - RECHARGE STAMINA]\n";
+
+                    int kunciMatematika = 0;
+                    if (jalankanSoalMatematika(pemain.level, kunciMatematika)) {
                         pemain.combo++;
                         if (pemain.combo > comboTertinggi) {
                             comboTertinggi = pemain.combo;
                         }
 
-                        // Pemulihan stamina dasar 2 + bonus setiap kelipatan 2 combo
                         int pulihStamina = 2 + (pemain.combo / 2);
                         int staminaSebelum = pemain.stamina;
                         pemain.stamina += pulihStamina;
@@ -270,24 +291,29 @@ int main() {
                         }
 
                         skorAkhir += 20;
-                        cout << "\n>>> [ISTIRAHAT BERHASIL!] Stamina pulih dari " << staminaSebelum
-                             << " menjadi " << pemain.stamina << "/" << pemain.maxStamina << "!\n";
+                        logTurn << ">>> [ISTIRAHAT BERHASIL!] Stamina pulih dari " << staminaSebelum
+                                << " menjadi " << pemain.stamina << "/" << pemain.maxStamina << "!\n";
                     } else {
                         pemain.combo = 0;
-                        // Tetap pulih 1 stamina minimal karena beristirahat, meski gagal fokus
                         if (pemain.stamina < pemain.maxStamina) {
                             pemain.stamina += 1;
                         }
-                        cout << "\n>>> [KURANG FOKUS!] Jawaban matematika salah. Stamina hanya pulih +1 ("
-                             << pemain.stamina << "/" << pemain.maxStamina << ").\n";
+                        logTurn << ">>> [KURANG FOKUS!] Jawaban benar: " << kunciMatematika
+                                << ". Stamina hanya pulih +1 (" << pemain.stamina << "/" << pemain.maxStamina << ").\n";
                     }
                 }
 
                 // FASE GILIRAN MUSUH (Berjalan setelah aksi 1 atau 2 selesai)
                 if (musuh.hp > 0) {
-                    faseGiliranMusuh(pemain, daftarUnit, jumlahUnit, gridArena);
+                    faseGiliranMusuh(pemain, daftarUnit, jumlahUnit, gridArena, logTurn);
                 }
+
+                // Simpan seluruh hasil turn agar tampil di bawah arena pada frame berikutnya
+                logTerakhir = logTurn.str();
             }
+
+            // Tampilkan kondisi akhir arena + log serangan/aksi terakhir di BAWAH arena sebelum pindah wave/game over
+            tampilLayarUtama(wave, TOTAL_WAVE, pemain, musuh, daftarUnit, jumlahUnit, gridArena, logTerakhir);
 
             // Cek jika wave berhasil diselesaikan
             if (pemain.hp > 0) {
@@ -303,10 +329,17 @@ int main() {
                     if (pemain.hp > pemain.maxHp) pemain.hp = pemain.maxHp;
                     cout << "Pemulihan antar-wave: +20 HP (HP sekarang: " << pemain.hp << ")\n";
                 }
+                jedaLayar();
+            } else {
+                cout << "\n============================================================\n";
+                cout << "               PERTAHANAN BENTENG TELAH JEBOL!              \n";
+                cout << "============================================================\n";
+                jedaLayar();
             }
         }
 
         // Layar akhir permainan
+        bersihkanLayar();
         cout << "\n============================================================\n";
         if (pemain.hp > 0) {
             cout << "                   MISI SELESAI - VICTORY!                  \n";
@@ -337,10 +370,85 @@ int main() {
 // 4. IMPLEMENTASI PROSEDUR & FUNGSI
 // ============================================================
 
+void bersihkanLayar() {
+#ifdef _WIN32
+    system("cls");
+#else
+    system("clear");
+#endif
+}
+
+void jedaLayar() {
+    cout << "\nTekan ENTER untuk melanjutkan...";
+    cin.ignore(1000, '\n');
+    cin.get();
+}
+
 void tampilHeader(int wave, int maxWave) {
-    cout << "\n============================================================\n";
+    cout << "============================================================\n";
     cout << "                 FIREWALL DUEL  |  WAVE " << wave << "/" << maxWave << "\n";
     cout << "============================================================\n";
+}
+
+void tampilStatus(const Entitas& pemain, const Entitas& musuh, const UnitMusuh daftarUnit[], int jumlahUnit) {
+    cout << pemain.nama << " [LVL " << pemain.level << " | Kill: "
+         << pemain.killSaatIni << "/" << pemain.syaratKill << "]\n";
+    cout << "  -> HP: " << pemain.hp << "/" << pemain.maxHp
+         << " | SHIELD: " << pemain.shield
+         << " | STAMINA: " << pemain.stamina << "/" << pemain.maxStamina
+         << " | COMBO: " << pemain.combo << "x\n";
+    cout << "  -> TAS ITEM: [Apel: " << pemain.itemApel << "] [Susu: " << pemain.itemSusu << "]\n";
+    cout << musuh.nama  << " -> Total HP: " << musuh.hp  << "/" << musuh.maxHp << "\n";
+
+    cout << "Unit Aktif -> ";
+    bool adaUnit = false;
+    for (int i = 0; i < jumlahUnit; i++) {
+        if (daftarUnit[i].aktif) {
+            cout << "[" << daftarUnit[i].tipe << " (" << daftarUnit[i].baris << ","
+                 << daftarUnit[i].kolom << ") HP:" << daftarUnit[i].hp << "] ";
+            adaUnit = true;
+        }
+    }
+    if (!adaUnit) {
+        cout << "(Semua unit musuh hancur)";
+    }
+    cout << "\n";
+}
+
+void gambarArena(const char grid[BARIS][KOLOM]) {
+    // Lebar bingkai 60 karakter, lebar tabel matriks 23 karakter -> padding kiri 18 spasi agar di tengah
+    const string PAD_JUDUL = "                   "; // 19 spasi
+    const string PAD_GRID  = "                  ";  // 18 spasi
+
+    cout << "\n" << PAD_JUDUL << "ARENA PERTAHANAN [" << BARIS << "x" << KOLOM << "]\n";
+    cout << PAD_GRID << "  +---+---+---+---+---+\n";
+    for (int r = 0; r < BARIS; r++) {
+        cout << PAD_GRID << r << " |";
+        for (int c = 0; c < KOLOM; c++) {
+            cout << " " << grid[r][c] << " |";
+        }
+        cout << "\n" << PAD_GRID << "  +---+---+---+---+---+\n";
+    }
+    cout << PAD_GRID << "    0   1   2   3   4\n\n";
+    cout << "  [B] Benteng (Kol 0)  [#] Firewall  [*] Hancur  [.] Kosong\n";
+    cout << "  [M] Rusher (Roll Ganjil: Maju | Benteng: -35 / Crit -50)\n";
+    cout << "  [K] Sniper (Roll Genap: Tembak -10 / Crit -20)\n";
+}
+
+void tampilLayarUtama(int wave, int maxWave, const Entitas& pemain, const Entitas& musuh,
+                      const UnitMusuh daftarUnit[], int jumlahUnit,
+                      const char grid[BARIS][KOLOM], const string& logOutput) {
+    bersihkanLayar();
+    tampilHeader(wave, maxWave);
+    tampilStatus(pemain, musuh, daftarUnit, jumlahUnit);
+    gambarArena(grid);
+
+    if (!logOutput.empty()) {
+        cout << "------------------------------------------------------------\n";
+        cout << "[OUTPUT AKSI & PERTARUNGAN]\n";
+        cout << logOutput;
+        cout << "------------------------------------------------------------\n";
+    }
 }
 
 void inisialisasiArena(char grid[BARIS][KOLOM], UnitMusuh daftarUnit[], int &jumlahUnit, int wave) {
@@ -405,83 +513,39 @@ void perbaruiGridArena(char grid[BARIS][KOLOM], const UnitMusuh daftarUnit[], in
     }
 }
 
-void gambarArena(const char grid[BARIS][KOLOM]) {
-    cout << "\nARENA PERTAHANAN [" << BARIS << "x" << KOLOM << "]:\n";
-    cout << "  +---+---+---+---+---+\n";
-    for (int r = 0; r < BARIS; r++) {
-        cout << r << " |";
-        for (int c = 0; c < KOLOM; c++) {
-            cout << " " << grid[r][c] << " |";
-        }
-        if (r == 0) cout << "   B = Benteng Server (Kolom 0)";
-        else if (r == 1) cout << "   # = Lapisan Firewall";
-        else if (r == 2) cout << "   M = Rusher (Roll Ganjil: Maju | Benteng: -35/Crit -50)";
-        else if (r == 3) cout << "   K = Sniper (Roll Genap: Tembak -10/Crit -20)";
-        else if (r == 4) cout << "   * = Unit Hancur   . = Jalur Kosong";
-        cout << "\n  +---+---+---+---+---+\n";
-    }
-    cout << "    0   1   2   3   4\n";
-}
-
-void tampilStatus(const Entitas& pemain, const Entitas& musuh, const UnitMusuh daftarUnit[], int jumlahUnit) {
-    cout << pemain.nama << " [LVL " << pemain.level << " | Kill: "
-         << pemain.killSaatIni << "/" << pemain.syaratKill << "]\n";
-    cout << "  -> HP: " << pemain.hp << "/" << pemain.maxHp << endl
-         << " | SHIELD: " << pemain.shield << endl
-         << " | STAMINA: " << pemain.stamina << "/" << pemain.maxStamina << endl
-         << " | COMBO: " << pemain.combo << "x\n";
-    cout << "  -> TAS ITEM: [Apel: " << pemain.itemApel << "] [Susu: " << pemain.itemSusu << "]\n";
-    cout << musuh.nama  << " -> Total HP: " << musuh.hp  << "/" << musuh.maxHp << "\n";
-
-    cout << "Unit Aktif -> ";
-    for (int i = 0; i < jumlahUnit; i++) {
-        if (daftarUnit[i].aktif) {
-            cout << "[" << daftarUnit[i].tipe << " (" << daftarUnit[i].baris << ","
-                 << daftarUnit[i].kolom << ") HP:" << daftarUnit[i].hp << "] ";
-        }
-    }
-    cout << "\n";
-}
-    
-// Mengecek kenaikan level pemain berdasarkan jumlah kill
-void cekLevelUp(Entitas& pemain) {
+void cekLevelUp(Entitas& pemain, ostringstream& log) {
     while (pemain.killSaatIni >= pemain.syaratKill) {
         pemain.killSaatIni -= pemain.syaratKill;
         pemain.level++;
-        // Max stamina bertambah 1 setiap naik level (Lvl 1 = 2, Lvl 2 = 3, Lvl 3 = 4, dst.)
         pemain.maxStamina = 1 + pemain.level;
-        // Stamina langsung penuh saat level up
         pemain.stamina = pemain.maxStamina;
-        // Syarat kill meningkat seiring level (Lvl 1->2: 2 kill, Lvl 2->3: 4 kill, Lvl 3->4: 6 kill)
         pemain.syaratKill = pemain.level * 2;
 
-        cout << "\n************************************************************\n";
-        cout << "  [LEVEL UP!] Selamat! Kamu naik ke LEVEL " << pemain.level << "!\n";
-        cout << "  Max Stamina meningkat menjadi " << pemain.maxStamina
-             << " dan Stamina terisi penuh!\n";
-        cout << "  Target Kill berikutnya: " << pemain.syaratKill << " musuh.\n";
-        cout << "************************************************************\n";
+        log << "************************************************************\n";
+        log << "  [LEVEL UP!] Selamat! Kamu naik ke LEVEL " << pemain.level << "!\n";
+        log << "  Max Stamina meningkat menjadi " << pemain.maxStamina
+            << " dan Stamina terisi penuh!\n";
+        log << "  Target Kill berikutnya: " << pemain.syaratKill << " musuh.\n";
+        log << "************************************************************\n";
     }
 }
 
-// Sistem roll drop item saat membunuh musuh (rentang 0 - 10)
-void prosesDropItem(Entitas& pemain) {
+void prosesDropItem(Entitas& pemain, ostringstream& log) {
     int rollDrop = rand() % 11; // Menghasilkan angka 0 sampai 10
-    cout << ">>> [LOOT ROLL] Dadu drop berputar... Angka keluar: [" << rollDrop << "] -> ";
+    log << ">>> [LOOT ROLL] Dadu drop berputar... Angka keluar: [" << rollDrop << "] -> ";
 
     if (rollDrop == 2 || rollDrop == 5 || rollDrop == 7) {
         pemain.itemSusu++;
-        cout << "Dapat item [SUSU]! (Total Susu: " << pemain.itemSusu << ")\n";
+        log << "Dapat item [SUSU]! (Total Susu: " << pemain.itemSusu << ")\n";
     } else if (rollDrop == 0 || rollDrop == 4) {
         pemain.itemApel++;
-        cout << "Dapat item [APEL]! (Total Apel: " << pemain.itemApel << ")\n";
+        log << "Dapat item [APEL]! (Total Apel: " << pemain.itemApel << ")\n";
     } else {
-        cout << "Tidak ada item yang jatuh.\n";
+        log << "Tidak ada item yang jatuh.\n";
     }
 }
 
-// Menu penggunaan item (tidak memakan turn)
-void gunakanItemMenu(Entitas& pemain) {
+void gunakanItemMenu(Entitas& pemain, ostringstream& log) {
     int pilihItem = 0;
     cout << "\n--- TAS ITEM (TIDAK MEMAKAN TURN) ---\n";
     cout << "  [1] Apel (" << pemain.itemApel << " tersedia) -> Pulihkan +30 HP\n";
@@ -499,41 +563,40 @@ void gunakanItemMenu(Entitas& pemain) {
     if (pilihItem == 1) {
         if (pemain.itemApel > 0) {
             if (pemain.hp >= pemain.maxHp) {
-                cout << ">>> HP sudah penuh (" << pemain.hp << "/" << pemain.maxHp << ")! Apel tidak digunakan.\n";
+                log << ">>> HP sudah penuh (" << pemain.hp << "/" << pemain.maxHp << ")! Apel tidak digunakan.\n";
             } else {
                 pemain.itemApel--;
                 int hpAwal = pemain.hp;
                 pemain.hp += 30;
                 if (pemain.hp > pemain.maxHp) pemain.hp = pemain.maxHp;
-                cout << ">>> [NYAM!] Kamu memakan Apel. HP pulih dari " << hpAwal
-                     << " menjadi " << pemain.hp << "/" << pemain.maxHp << "!\n";
+                log << ">>> [NYAM!] Kamu memakan Apel. HP pulih dari " << hpAwal
+                    << " menjadi " << pemain.hp << "/" << pemain.maxHp << "!\n";
             }
         } else {
-            cout << ">>> Kamu tidak memiliki Apel!\n";
+            log << ">>> Kamu tidak memiliki Apel!\n";
         }
     } else if (pilihItem == 2) {
         if (pemain.itemSusu > 0) {
             if (pemain.stamina >= pemain.maxStamina) {
-                cout << ">>> Stamina sudah penuh (" << pemain.stamina << "/" << pemain.maxStamina << ")! Susu tidak digunakan.\n";
+                log << ">>> Stamina sudah penuh (" << pemain.stamina << "/" << pemain.maxStamina << ")! Susu tidak digunakan.\n";
             } else {
                 pemain.itemSusu--;
                 pemain.stamina = pemain.maxStamina;
-                cout << ">>> [GLEK!] Kamu meminum Susu. Stamina terisi penuh ("
-                     << pemain.stamina << "/" << pemain.maxStamina << ")!\n";
+                log << ">>> [GLEK!] Kamu meminum Susu. Stamina terisi penuh ("
+                    << pemain.stamina << "/" << pemain.maxStamina << ")!\n";
             }
         } else {
-            cout << ">>> Kamu tidak memiliki Susu!\n";
+            log << ">>> Kamu tidak memiliki Susu!\n";
         }
     } else if (pilihItem == 0) {
-        cout << ">>> Menutup tas item.\n";
+        log << ">>> Menutup tas item.\n";
     } else {
-        cout << ">>> Pilihan item tidak valid.\n";
+        log << ">>> Pilihan item tidak valid.\n";
     }
 }
 
-void serangAreaPilihan(char grid[BARIS][KOLOM], UnitMusuh daftarUnit[], int jumlahUnit, Entitas& pemain, Entitas& musuh, int damage, int &skorAkhir) {
-    gambarArena(grid);
-
+void serangAreaPilihan(char grid[BARIS][KOLOM], UnitMusuh daftarUnit[], int jumlahUnit,
+                       Entitas& pemain, Entitas& musuh, int damage, int &skorAkhir, ostringstream& log) {
     int targetBaris = -1;
     int targetKolom = -1;
 
@@ -581,33 +644,33 @@ void serangAreaPilihan(char grid[BARIS][KOLOM], UnitMusuh daftarUnit[], int juml
 
         skorAkhir += damageEfektif * 2;
 
-        cout << "\n>>> [TEPAT SASARAN!] Menghantam Unit [" << daftarUnit[indeksTarget].tipe
-             << "] di koordinat (" << targetBaris << "," << targetKolom << ")!\n";
-        cout << ">>> [POINTER] Update HP Unit di alamat " << ptrHpUnit
-             << " (Sisa HP Unit: " << *ptrHpUnit << ")\n";
+        log << ">>> [TEPAT SASARAN!] Menghantam Unit [" << daftarUnit[indeksTarget].tipe
+            << "] di koordinat (" << targetBaris << "," << targetKolom << ")!\n";
+        log << ">>> [POINTER] Update HP Unit di alamat " << ptrHpUnit
+            << " (Sisa HP Unit: " << *ptrHpUnit << ")\n";
 
         if (*ptrHpUnit <= 0) {
             daftarUnit[indeksTarget].aktif = false;
             grid[targetBaris][targetKolom] = '*';
-            cout << ">>> [HANCUR]  Unit [" << daftarUnit[indeksTarget].tipe << "] berhasil dilumpuhkan!\n";
+            log << ">>> [HANCUR] Unit [" << daftarUnit[indeksTarget].tipe << "] berhasil dilumpuhkan!\n";
 
-            // Tambah kill, jalankan roll item, dan cek level up
             pemain.killSaatIni++;
-            prosesDropItem(pemain);
-            cekLevelUp(pemain);
+            prosesDropItem(pemain, log);
+            cekLevelUp(pemain, log);
         }
     } else {
         if (grid[targetBaris][targetKolom] == 'B' || grid[targetBaris][targetKolom] == '#') {
-            cout << "\n>>> [ZONA AMAN] Koordinat (" << targetBaris << "," << targetKolom
-                 << ") adalah area pertahananmu sendiri. Tidak ada musuh di sana!\n";
+            log << ">>> [ZONA AMAN] Koordinat (" << targetBaris << "," << targetKolom
+                << ") adalah area pertahananmu sendiri. Tidak ada musuh di sana!\n";
         } else {
-            cout << "\n>>> [MELESET!] Tembakan jatuh di area kosong (" << targetBaris << "," << targetKolom << ").\n";
+            log << ">>> [MELESET!] Tembakan jatuh di area kosong (" << targetBaris << "," << targetKolom << ").\n";
         }
     }
 }
 
-void faseGiliranMusuh(Entitas& pemain, UnitMusuh daftarUnit[], int jumlahUnit, char grid[BARIS][KOLOM]) {
-    cout << "\n--- FASE AKSI & ROLL MUSUH ---\n";
+void faseGiliranMusuh(Entitas& pemain, UnitMusuh daftarUnit[], int jumlahUnit,
+                      char grid[BARIS][KOLOM], ostringstream& log) {
+    log << "\n--- FASE AKSI & ROLL MUSUH ---\n";
 
     int* ptrHpPemain = &pemain.hp;
     int* ptrShieldPemain = &pemain.shield;
@@ -619,8 +682,8 @@ void faseGiliranMusuh(Entitas& pemain, UnitMusuh daftarUnit[], int jumlahUnit, c
         bool isGanjil = (roll % 2 != 0);
 
         if (daftarUnit[i].tipe == 'M') {
-            cout << "Unit [M] di (" << daftarUnit[i].baris << "," << daftarUnit[i].kolom
-                 << ") roll dadu: " << roll << (isGanjil ? " (GANJIL)" : " (GENAP)") << " -> ";
+            log << "Unit [M] di (" << daftarUnit[i].baris << "," << daftarUnit[i].kolom
+                << ") roll: " << roll << (isGanjil ? " (GANJIL)" : " (GENAP)") << " -> ";
 
             if (isGanjil) {
                 if (daftarUnit[i].kolom > 0) {
@@ -638,41 +701,41 @@ void faseGiliranMusuh(Entitas& pemain, UnitMusuh daftarUnit[], int jumlahUnit, c
 
                     if (!terhalang) {
                         daftarUnit[i].kolom = kolomTujuan;
-                        cout << "Bergerak 1 langkah ke kolom " << daftarUnit[i].kolom << "!\n";
+                        log << "Maju ke kolom " << daftarUnit[i].kolom << "!\n";
                     } else {
-                        cout << "Tertahan unit lain di depannya!\n";
+                        log << "Tertahan unit lain!\n";
                     }
                 } else {
-                    cout << "Sudah berada di garis benteng!\n";
+                    log << "Sudah di garis benteng!\n";
                 }
 
                 if (daftarUnit[i].kolom == 0) {
                     bool crit = false;
                     int dmg = hitungDamageDenganCrit(35, 50, crit);
-                    cout << "   >>> [BREACH!] Unit [M] MENYERANG BENTENG! ";
-                    if (crit) cout << "[CRITICAL HIT!] ";
-                    cout << "Damage -" << dmg << " (Pointer: " << ptrHpPemain << ")\n";
+                    log << "   >>> [BREACH!] Unit [M] MENYERANG BENTENG! ";
+                    if (crit) log << "[CRITICAL HIT!] ";
+                    log << "Damage -" << dmg << " (Pointer: " << ptrHpPemain << ")\n";
 
                     terapkanDamagePointer(ptrHpPemain, ptrShieldPemain, dmg);
                 }
             } else {
-                cout << "Tidak bergerak.\n";
+                log << "Tidak bergerak.\n";
             }
 
         } else if (daftarUnit[i].tipe == 'K') {
-            cout << "Unit [K] di (" << daftarUnit[i].baris << "," << daftarUnit[i].kolom
-                 << ") roll dadu: " << roll << (isGanjil ? " (GANJIL)" : " (GENAP)") << " -> ";
+            log << "Unit [K] di (" << daftarUnit[i].baris << "," << daftarUnit[i].kolom
+                << ") roll: " << roll << (isGanjil ? " (GANJIL)" : " (GENAP)") << " -> ";
 
             if (!isGanjil) {
                 bool crit = false;
                 int dmg = hitungDamageDenganCrit(10, 20, crit);
-                cout << "MENEMBAK JARAK JAUH! ";
-                if (crit) cout << "[CRITICAL HIT!] ";
-                cout << "Damage -" << dmg << " (Pointer: " << ptrHpPemain << ")\n";
+                log << "MENEMBAK JARAK JAUH! ";
+                if (crit) log << "[CRITICAL HIT!] ";
+                log << "Damage -" << dmg << " (Pointer: " << ptrHpPemain << ")\n";
 
                 terapkanDamagePointer(ptrHpPemain, ptrShieldPemain, dmg);
             } else {
-                cout << "Mengisi ulang energi (tidak menyerang).\n";
+                log << "Mengisi ulang energi (tidak menyerang).\n";
             }
         }
     }
@@ -689,16 +752,19 @@ void simpanRiwayatWave(char riwayat[TOTAL_WAVE][BARIS][KOLOM], const char grid[B
 }
 
 void tampilRekapWave(const char riwayat[TOTAL_WAVE][BARIS][KOLOM], int waveSelesai) {
+    const string PAD_GRID = "                  "; // 18 spasi agar sejajar di tengah
     cout << "\n--- REKAP KONDISI AKHIR ARENA TIAP WAVE (ARRAY 3D) ---\n";
     for (int w = 0; w < waveSelesai; w++) {
-        cout << "Wave " << (w + 1) << ":\n";
+        cout << "\n" << PAD_GRID << "        Wave " << (w + 1) << "\n";
+        cout << PAD_GRID << "  +---+---+---+---+---+\n";
         for (int r = 0; r < BARIS; r++) {
-            cout << "  ";
+            cout << PAD_GRID << r << " |";
             for (int c = 0; c < KOLOM; c++) {
-                cout << riwayat[w][r][c] << " ";
+                cout << " " << riwayat[w][r][c] << " |";
             }
-            cout << "\n";
+            cout << "\n" << PAD_GRID << "  +---+---+---+---+---+\n";
         }
+        cout << PAD_GRID << "    0   1   2   3   4\n";
     }
 }
 
@@ -727,10 +793,9 @@ void muatBankSoal(Soal bankSoal[JUMLAH_SOAL]) {
     bankSoal[5] = {"JARINGAN DASAR", "Port standar untuk protokol HTTPS yang terenkripsi adalah...", "80", "443", "B", 35};
 }
 
-// Soal matematika dasar acak untuk aksi Rest (tingkat kesulitan menyesuaikan level)
-bool jalankanSoalMatematika(int level) {
+bool jalankanSoalMatematika(int level, int &kunciOut) {
     int operasi = rand() % 3; // 0: Penjumlahan, 1: Pengurangan, 2: Perkalian
-    int a, b, kunci;
+    int a, b;
     char simbol;
 
     int batasAngka = 10 + (level * 5);
@@ -738,17 +803,17 @@ bool jalankanSoalMatematika(int level) {
     if (operasi == 0) {
         a = (rand() % batasAngka) + 5;
         b = (rand() % batasAngka) + 5;
-        kunci = a + b;
+        kunciOut = a + b;
         simbol = '+';
     } else if (operasi == 1) {
         a = (rand() % batasAngka) + 15;
         b = (rand() % 15) + 1;
-        kunci = a - b;
+        kunciOut = a - b;
         simbol = '-';
     } else {
         a = (rand() % (5 + level)) + 2;
         b = (rand() % 9) + 2;
-        kunci = a * b;
+        kunciOut = a * b;
         simbol = '*';
     }
 
@@ -764,12 +829,7 @@ bool jalankanSoalMatematika(int level) {
         cout << "Input tidak valid! Masukkan angka.\n";
     }
 
-    if (jawabanUser == kunci) {
-        return true;
-    } else {
-        cout << "Jawaban benar adalah: " << kunci << "\n";
-        return false;
-    }
+    return jawabanUser == kunciOut;
 }
 
 string normalisasiInput(string teks) {
